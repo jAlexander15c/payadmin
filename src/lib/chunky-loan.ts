@@ -3,6 +3,7 @@ import { cents, INITIAL, paramsAt, replay, sourceDebt, sum } from "./finance";
 
 type LoanData = Pick<
   Awaited<ReturnType<typeof readData>>,
+  | "history"
   | "movements"
   | "statements"
   | "versions"
@@ -72,11 +73,36 @@ export function chunkyLoan(data: LoanData, asOf: string) {
         pending: expected - received,
       };
     });
+  const consolidationDate = "2026-09-07";
+  const historicalPayments = data.history
+    .filter(
+      (row) =>
+        row.period <= asOf.slice(0, 7) &&
+        (row.period !== consolidationDate.slice(0, 7) ||
+          asOf >= consolidationDate),
+    )
+    .map((row) => ({ period: String(row.period), amount: cents(row.payment) }));
+  const paidBeforeConsolidation = sum(
+    historicalPayments.map((row) => row.amount),
+  );
+  const paidSinceConsolidation = sum(bankPayments.map((row) => row.amount));
   const current = paramsAt(data.versions, asOf.slice(0, 7));
   return {
     asOf,
     currency: "USD",
     unit: "cents",
+    lifetime: {
+      originDate: "2025-11-19",
+      originalPrincipal: 780000,
+      consolidation: {
+        date: consolidationDate,
+        openingPrincipal: INITIAL.chunky,
+      },
+      historicalPayments,
+      paidBeforeConsolidation,
+      paidSinceConsolidation,
+      totalPaid: paidBeforeConsolidation + paidSinceConsolidation,
+    },
     terms: {
       initialPrincipal: INITIAL.chunky,
       monthlyPayment: current.chunky,
