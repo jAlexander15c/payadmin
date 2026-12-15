@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { fundEffect } from "./funds";
 import {
+  scheduledAmount,
   cents,
   paramsAt,
   monthIndex,
@@ -13,6 +14,7 @@ import {
 } from "./finance";
 type Row = Record<string, any>;
 type BudgetData = {
+  payrollCycles?: Row[];
   versions: Parameters[];
   real: Ledger;
   current: Forecast;
@@ -60,9 +62,23 @@ export function budgetFor(
     divisor = half === "all" ? 1 : 2,
     round = (n: number) =>
       half === "all" ? n : split(n, [1, 1])[half === "1" ? 0 : 1];
-  const inHalf = (r: Row) =>
-    r.date.slice(0, 7) === period &&
-    (half === "all" || (Number(r.date.slice(8)) <= 15 ? "1" : "2") === half);
+  const cycles = new Map(
+    d.payrollCycles
+      ?.filter((c) => c.status === "active")
+      .map((c) => [c.budget_cash_id, c]),
+  );
+  const inHalf = (r: Row) => {
+    const cycle = r.kind === "PAYROLL" && cycles.get(r.id);
+    if (cycle)
+      return (
+        cycle.period === period &&
+        (half === "all" || String(cycle.half) === half)
+      );
+    return (
+      r.date.slice(0, 7) === period &&
+      (half === "all" || (Number(r.date.slice(8)) <= 15 ? "1" : "2") === half)
+    );
+  };
   const receipts = d.contributions.filter(
       (r) => r.status === "active" && inHalf(r),
     ),
@@ -165,8 +181,10 @@ export function budgetFor(
     (row?.sources?.chunky.feci || 0) +
     (row?.sources?.chunky.other || 0);
   const gross = round(p.salary),
-    regular = active ? round(p.regular) : 0,
-    chunky = active ? round(Math.min(p.chunky, chunkyDue)) : 0,
+    regular = active ? scheduledAmount(p.regular, period, half) : 0,
+    chunky = active
+      ? Math.min(scheduledAmount(p.chunky, period, half), chunkyDue)
+      : 0,
     load = regular - chunky;
   const crediExpected =
     active && monthIndex(period) - monthIndex(start) < 24
@@ -179,7 +197,9 @@ export function budgetFor(
           ),
         )
       : 0;
-  const net = p.salaryIncludesLoan ? gross : gross - regular,
+  const net = p.salaryIncludesLoan
+      ? gross + (active ? round(p.regular) - regular : 0)
+      : gross - regular,
     baselineSalary = p.salaryIncludesLoan
       ? p.salary + (active ? p.regular : 0)
       : p.salary;

@@ -229,6 +229,20 @@ export function sourceDebt(l: Ledger, s: Source) {
   );
 }
 // Largest remainder with stable tie breaking: every actual allocation reconciles to the cent.
+export function exemptPayroll(period: string, half: "1" | "2") {
+  return period.endsWith("-12") && half === "1";
+}
+
+export function scheduledAmount(
+  monthly: number,
+  period: string,
+  half: "1" | "2" | "all" = "all",
+) {
+  const [first, second] = split(monthly, [1, 1]);
+  const dueFirst = exemptPayroll(period, "1") ? 0 : first;
+  return half === "all" ? dueFirst + second : half === "1" ? dueFirst : second;
+}
+
 export function split(amount: number, weights: number[]): number[] {
   const total = sum(weights);
   if (!total) return weights.map(() => 0);
@@ -678,7 +692,10 @@ function projectRaw(
     }
     const row = accrue(l, period, p);
     schedule.push(row);
-    const regular = Math.min(p.regular, capital(l) + pending(l));
+    const regular = Math.min(
+      scheduledAmount(p.regular, period),
+      capital(l) + pending(l),
+    );
     const ar = apply(
       l,
       {
@@ -911,7 +928,10 @@ export function legalFuture(
         .toNumber();
     pi += ni;
     pf += nf;
-    let left = Math.min(p.regular, balance + pi + pf + po);
+    let left = Math.min(
+      scheduledAmount(p.regular, period),
+      balance + pi + pf + po,
+    );
     const paid = left;
     let n = Math.min(left, pi);
     pi -= n;

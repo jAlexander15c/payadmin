@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { date, period } from "./validation";
 import {
+  exemptPayroll,
+  scheduledAmount,
   cents,
   money,
   split,
@@ -30,8 +32,8 @@ export const payrollInput = z
     "El salario recibido debe ser mayor que cero.",
   )
   .refine(
-    (v) => v.date.slice(0, 7) === v.period,
-    "La quincena debe pertenecer al mes del ingreso.",
+    (v) => !exemptPayroll(v.period, v.half) || cents(v.deduction) === 0,
+    "La primera quincena de diciembre está exenta de descuento directo.",
   )
   .refine(
     (v) => v.nextDue >= v.date,
@@ -74,13 +76,16 @@ export function payrollExpected(
   const p = paramsAt(versions, period),
     i = half === "1" ? 0 : 1,
     salary = split(p.salary, [1, 1])[i],
-    deduction = split(p.regular, [1, 1])[i],
-    received = p.salaryIncludesLoan ? salary : Math.max(0, salary - deduction);
+    deduction = scheduledAmount(p.regular, period, half),
+    received = p.salaryIncludesLoan
+      ? salary + split(p.regular, [1, 1])[i] - deduction
+      : Math.max(0, salary - deduction);
   return {
     salary,
     deduction,
     received,
-    chunky: split(p.chunky, [1, 1])[i],
+    exempt: exemptPayroll(period, half),
+    chunky: scheduledAmount(p.chunky, period, half),
     allocation: suggestedAllocation(received),
   };
 }

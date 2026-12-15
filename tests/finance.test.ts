@@ -94,8 +94,8 @@ test("CrediJamar: referencia aislada, 24 meses y último importe", () => {
   assert.equal(f.sections.credi.remainingAtDeadline, 0);
   assert.equal(f.schedule.filter((x) => x.credi > 0).length, 24);
   // Attributed monthly charges round across the four corrected sources.
-  // The isolated reference above stays $62.59; the internal last quota is $62.53.
-  assert.equal(f.schedule[23].credi, 6253);
+  // The isolated reference above stays $62.59; the internal last quota is $62.57.
+  assert.equal(f.schedule[23].credi, 6257);
   assert.equal(f.schedule[23].sources!.credi.closing, 0);
   const bad: Parameters = { ...DEFAULT, credi: 1000 };
   const fail = forecast(emptyLedger(), [bad]);
@@ -211,9 +211,9 @@ test("Cancelación anticipada, exceso y progreso por capital", () => {
   assert.equal(next.bags.credi.paidInterest, 0);
   assert.equal(next.periods[1].opening, 1815000 - 134900);
 });
-test("Plazo oficial separado: cuota matemática ~306.02 y base de 80 pagos", () => {
+test("Plazo oficial separado: cuota matemática ~306.02 y base con exenciones de diciembre", () => {
   assert.ok(exactPayment("18150", 84).minus("306.02").abs().lt(".01"));
-  assert.equal(forecast(emptyLedger(), [DEFAULT], false).payments, 80);
+  assert.equal(forecast(emptyLedger(), [DEFAULT], false).payments, 85);
 });
 test("Extras de 200, 1000 y 500: ahorro marginal y acumulado sin sumar capital", () => {
   const a = simulate(emptyLedger(), [DEFAULT], {

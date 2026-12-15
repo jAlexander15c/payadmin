@@ -103,16 +103,18 @@ export async function confirmPayroll(
       p = paramsAt(data.versions, v.period),
       id = randomUUID();
     const half = (date: string) => (Number(date.slice(8)) <= 15 ? "1" : "2");
-    const existingBank = data.rawMovements.filter(
-      (r) =>
-        r.status === "active" &&
-        r.type === "REGULAR" &&
-        !data.payrollCycles.some(
-          (c) => c.status === "active" && c.bank_movement_id === r.id,
-        ) &&
-        r.period === v.period &&
-        half(r.date) === v.half,
-    );
+    const existingBank = !cents(v.deduction)
+      ? []
+      : data.rawMovements.filter(
+          (r) =>
+            r.status === "active" &&
+            r.type === "REGULAR" &&
+            !data.payrollCycles.some(
+              (c) => c.status === "active" && c.bank_movement_id === r.id,
+            ) &&
+            r.period === v.period &&
+            half(r.date) === v.half,
+        );
     const existingCash = data.cash.filter(
       (r) =>
         r.status === "active" &&
@@ -120,7 +122,7 @@ export async function confirmPayroll(
         !data.payrollCycles.some(
           (c) => c.status === "active" && c.budget_cash_id === r.id,
         ) &&
-        r.date.slice(0, 7) === v.period &&
+        r.period === v.period &&
         half(r.date) === v.half,
     );
     if (
@@ -142,6 +144,7 @@ export async function confirmPayroll(
         "Ya hay una planilla manual distinta para esta quincena. Revisa su importe antes de confirmar.",
       );
     if (
+      cents(v.deduction) > 0 &&
       (
         await c.query(
           "SELECT 1 FROM bank_movements WHERE period=$1 AND status='active' AND type='NO_PAYMENT'",
@@ -226,7 +229,7 @@ export async function confirmPayroll(
         v.nextDue,
         bankId,
         cashId,
-        !existingBank.length,
+        !!bankId && !existingBank.length,
         !existingCash.length,
         JSON.stringify(v.allocation),
         user,

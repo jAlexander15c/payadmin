@@ -29,7 +29,13 @@ import {
   Search,
 } from "lucide-react";
 import type { snapshot } from "@/lib/store";
-import { INITIAL, type Source, type Forecast } from "@/lib/finance";
+import {
+  scheduledAmount,
+  paramsAt,
+  INITIAL,
+  type Source,
+  type Forecast,
+} from "@/lib/finance";
 import MovementForm from "./movement-form";
 import SettingsForm from "./settings-form";
 import CashCompensations from "./cash-compensations";
@@ -65,7 +71,12 @@ function expectedChunky(d: Snapshot) {
   const b = d.real.bags.chunky,
     n = d.current.schedule[0]?.sources?.chunky;
   return Math.min(
-    d.parameters.chunky,
+    scheduledAmount(
+      paramsAt(d.versions, d.current.schedule[0]?.period ?? d.asOf.slice(0, 7))
+        .chunky,
+      d.current.schedule[0]?.period ?? d.asOf.slice(0, 7),
+    ),
+    d.current.schedule[0]?.regular ?? 0,
     b.capital +
       b.interest +
       b.feci +
@@ -414,6 +425,7 @@ function Overview({
   openSource: (source: Source) => void;
 }) {
   const p = d.parameters,
+    regular = d.current.schedule[0]?.regular ?? 0,
     l = d.real,
     progress = ((1815000 - d.totals.capital) / 1815000) * 100;
   return (
@@ -427,7 +439,7 @@ function Overview({
               : "Primer vencimiento confirmado"}
             : {displayDate(p.firstDue)}.
           </strong>{" "}
-          La cuota proyectada es {usd(p.regular)}.{" "}
+          La cuota proyectada es {usd(regular)}.{" "}
           {p.provisional
             ? "Pendiente del primer descuento real."
             : "Los importes reales se registran por separado."}
@@ -521,18 +533,20 @@ function Overview({
         </section>
         <section className="panel payment-panel">
           <div className="panel-heading">
-            <h2>El plan de cada mes</h2>
-            <span className="tag">Cuota regular fija</span>
+            <h2>Próxima cuota</h2>
+            <span className="tag">
+              {d.current.schedule[0]?.period ?? "Sin cuota"}
+            </span>
           </div>
           <div className="monthly-amount">
-            <strong>{usd(p.regular)}</strong>
+            <strong>{usd(regular)}</strong>
             <span>Cuota regular descontada de planilla</span>
           </div>
           <div className="split-line">
             <span className="source-icon chunky">CB</span>
             <div>
               <strong>Chunky Bites</strong>
-              <small>Aporte mensual fijo mientras exista deuda</small>
+              <small>Aporte previsto para el período</small>
             </div>
             <strong>{usd(expectedChunky(d))}</strong>
           </div>
@@ -542,7 +556,7 @@ function Overview({
               <strong>Javier</strong>
               <small>Tarjetas, costos y cargos adelantados</small>
             </div>
-            <strong>{usd(p.regular - expectedChunky(d))}</strong>
+            <strong>{usd(regular - expectedChunky(d))}</strong>
           </div>
           <div className="credi-extra">
             <span className="source-icon credi">CJ</span>
@@ -554,7 +568,7 @@ function Overview({
           </div>
           <div className="payment-total">
             <span>Total si haces el abono voluntario</span>
-            <strong>{usd(p.regular + expectedCredi(d))}</strong>
+            <strong>{usd(regular + expectedCredi(d))}</strong>
           </div>
           <p className="fine-print">
             CrediJamar solo se paga cuando registras su abono. La deducción
@@ -1359,7 +1373,7 @@ function Projections({ d }: { d: Snapshot }) {
           {
             title: "Solo cuota regular",
             f: d.regular,
-            note: "Referencia legal desde el inicio · $317.60",
+            note: "Referencia legal con exención anual",
           },
           {
             title: "Plan habitual",
@@ -1612,6 +1626,10 @@ function Projections({ d }: { d: Snapshot }) {
       <section className="panel section-gap">
         <div className="panel-heading">
           <h2>Calendario proyectado</h2>
+          <p className="fine-print">
+            En diciembre solo se proyecta el descuento directo de la segunda
+            quincena. Se mantienen los intereses y el FECI.
+          </p>
           <a className="text-button" href="/api/export?kind=projection">
             <Download size={16} />
             Exportar proyección

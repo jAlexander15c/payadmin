@@ -411,3 +411,39 @@ test("Quincena atómica: salario neto, deducción independiente y cobro posterio
     },
   );
 });
+test("Diciembre anticipado y atrasado conserva la fecha real sin crear pago ni cobro", async () => {
+  for (const [period, date, nextDue] of [
+    ["2026-12", "2026-11-28", "2026-12-16"],
+    ["2028-12", "2029-01-04", "2029-01-16"],
+  ]) {
+    const before = await snapshot(date);
+    const input = {
+      ...body(),
+      date,
+      period,
+      nextDue,
+      deduction: "0.00",
+      received: "655.46",
+      allocation: { NEEDS: "300.00", WANTS: "200.00", SAVINGS: "155.46" },
+    };
+    await assert.rejects(
+      confirmPayroll({ ...input, deduction: "158.80" }, user, date),
+      /exenta/,
+    );
+    const { id } = await confirmPayroll(input, user, date);
+    const d = await snapshot(date);
+    const cycle = d.payrollCycles.find((c) => c.id === id)!;
+    assert.equal(cycle.date, date);
+    assert.equal(cycle.period, period);
+    assert.equal(cycle.bank_movement_id, null);
+    assert.equal(Number(cycle.chunky_expected), 0);
+    assert.equal(d.rawMovements.length, before.rawMovements.length);
+    assert.equal(d.real.paid, before.real.paid);
+    assert.equal(d.real.principal, before.real.principal);
+    assert.equal(
+      d.expenseCash.filter((r) => r.payroll_cycle_id === id && r.date === date)
+        .length,
+      3,
+    );
+  }
+});

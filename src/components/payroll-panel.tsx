@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Check, Plus, X } from "lucide-react";
-import { cents, money } from "@/lib/finance";
+import { exemptPayroll, cents, money } from "@/lib/finance";
 import {
   payrollExpected,
   suggestedAllocation,
@@ -17,6 +17,8 @@ type Form =
   | { kind: "salary" }
   | { kind: "receipt" | "void-salary" | "void-receipt"; record: Row };
 const entered = (s: string) => (/^\d{1,8}(\.\d{1,2})?$/.test(s) ? cents(s) : 0);
+const notice =
+  "Exención de descuento directo en la primera quincena de diciembre. No hay deducción ni cobro de Chunky. Los intereses siguen vigentes.";
 const blank: Allocation = { NEEDS: "0.00", WANTS: "0.00", SAVINGS: "0.00" };
 function pending(d: Snapshot, cycle: Row) {
   return (
@@ -59,6 +61,7 @@ export default function PayrollPanel({
           {current ? "Registrar otra quincena" : "Confirmar salario"}
         </button>
       </div>
+      {!current && expected.exempt && <p className="notice">{notice}</p>}
       {!current && (
         <p className="notice">
           Salario neto esperado: <strong>{usd(expected.received)}</strong> ·
@@ -67,8 +70,8 @@ export default function PayrollPanel({
         </p>
       )}
       <p className="fine-print">
-        La deducción se registra al confirmar el salario, aunque Chunky aún no
-        te pague. Su reembolso se agrega cuando lo recibas y tú eliges el
+        Si hay deducción, se registra al confirmar el salario, aunque Chunky aún
+        no te pague. Su reembolso se agrega cuando lo recibas y tú eliges el
         destino. CrediJamar conserva sus abonos voluntarios.
       </p>
       {cycles.length > 0 && (
@@ -93,6 +96,13 @@ export default function PayrollPanel({
                       {cycle.half}.ª quincena · {cycle.period}
                     </h3>
                     <small>Recibida el {displayDate(cycle.date)}</small>
+                    {exemptPayroll(
+                      cycle.period,
+                      String(cycle.half) === "1" ? "1" : "2",
+                    ) &&
+                      !cents(cycle.deduction_amount) && (
+                        <p className="fine-print">{notice}</p>
+                      )}
                   </div>
                   <span className="status-badge success">
                     <Check size={14} /> Salario confirmado
@@ -122,7 +132,12 @@ export default function PayrollPanel({
                 <div className="payroll-receipt-line">
                   <div>
                     <strong>
-                      Chunky · {left ? `${usd(left)} por cobrar` : "Cobrado"}
+                      Chunky ·{" "}
+                      {left
+                        ? `${usd(left)} por cobrar`
+                        : cents(cycle.chunky_expected)
+                          ? "Cobrado"
+                          : "Sin cobro"}
                     </strong>
                     <small>
                       Esperado por esta quincena:{" "}
@@ -233,7 +248,7 @@ export default function PayrollPanel({
           saved={async () => {
             await onSaved(
               form.kind === "salary"
-                ? "Salario repartido y deducción registrada. Chunky queda pendiente de cobro."
+                ? "Salario registrado y repartido."
                 : form.kind === "receipt"
                   ? "Cobro de Chunky recibido y repartido en los apartados elegidos."
                   : "Registro anulado. Puedes volver a confirmarlo con los datos correctos.",
@@ -302,6 +317,7 @@ function PayrollForm({
   const initialHalf = Number(d.asOf.slice(8)) <= 15 ? "1" : "2";
   const initial = payrollExpected(d.versions, d.asOf.slice(0, 7), initialHalf);
   const [date, setDate] = useState(d.asOf),
+    [period, setPeriod] = useState(d.asOf.slice(0, 7)),
     [half, setHalf] = useState<"1" | "2">(initialHalf);
   const [amount, setAmount] = useState(
     isSalary
@@ -332,7 +348,7 @@ function PayrollForm({
     assigned = FUND_BUCKETS.reduce((s, b) => s + entered(allocation[b]), 0);
   const expected = payrollExpected(
     d.versions,
-    date.slice(0, 7) || d.asOf.slice(0, 7),
+    period || d.asOf.slice(0, 7),
     half,
   );
   const title = isSalary
@@ -342,10 +358,10 @@ function PayrollForm({
       : form.kind === "void-salary"
         ? "Anular quincena"
         : "Anular cobro de Chunky";
-  function useExpected() {
-    setAmount(money(expected.received));
-    setDeduction(money(expected.deduction));
-    setAllocation(expected.allocation);
+  function useExpected(expectedAmounts = expected) {
+    setAmount(money(expectedAmounts.received));
+    setDeduction(money(expectedAmounts.deduction));
+    setAllocation(expectedAmounts.allocation);
   }
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -363,7 +379,7 @@ function PayrollForm({
         ? {
             requestKey: key.current,
             date,
-            period: date.slice(0, 7),
+            period,
             half,
             received: amount,
             deduction,
@@ -442,21 +458,52 @@ function PayrollForm({
                   max={d.asOf}
                   min={form.kind === "receipt" ? form.record.date : undefined}
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    const day = e.target.value;
+                    setDate(day);
+                    if (isSalary && day && day > nextDue)
+                      setNextDue(
+                        suggestedNextDue(d.versions, day, d.payrollCycles),
+                      );
+                  }}
                 />
               </label>
               {isSalary && (
                 <>
                   <label>
+                    Mes de la quincena
+                    <input
+                      type="month"
+                      required
+                      value={period}
+                      onChange={(e) => {
+                        const month = e.target.value;
+                        setPeriod(month);
+                        if (month)
+                          useExpected(payrollExpected(d.versions, month, half));
+                      }}
+                    />
+                  </label>
+                  <label>
                     Quincena
                     <select
                       value={half}
-                      onChange={(e) => setHalf(e.target.value as "1" | "2")}
+                      onChange={(e) => {
+                        const h = e.target.value as "1" | "2";
+                        setHalf(h);
+                        if (period)
+                          useExpected(payrollExpected(d.versions, period, h));
+                      }}
                     >
                       <option value="1">Primera quincena</option>
                       <option value="2">Segunda quincena</option>
                     </select>
                   </label>
+                  {expected.exempt && (
+                    <p className="notice" role="status">
+                      {notice}
+                    </p>
+                  )}
                   <p className="fine-print">
                     Esperado para esta quincena: {usd(expected.received)} netos,
                     después de {usd(expected.deduction)} de deducción.
@@ -464,7 +511,7 @@ function PayrollForm({
                   <button
                     type="button"
                     className="text-button"
-                    onClick={useExpected}
+                    onClick={() => useExpected()}
                   >
                     Usar salario y deducción esperados
                   </button>
@@ -511,8 +558,7 @@ function PayrollForm({
               {isSalary ? (
                 <>
                   <p className="fine-print">
-                    Es el dinero que llegó a tu cuenta. La deducción ya está
-                    descontada de este importe.
+                    Indica el dinero que llegó a tu cuenta.
                   </p>
                   <label>
                     Deducción del préstamo en esta quincena (USD)
@@ -523,6 +569,7 @@ function PayrollForm({
                       step="0.01"
                       inputMode="decimal"
                       required
+                      readOnly={expected.exempt}
                       value={deduction}
                       onChange={(e) => setDeduction(e.target.value)}
                     />
@@ -538,9 +585,8 @@ function PayrollForm({
                     />
                   </label>
                   <p className="fine-print">
-                    El vencimiento puede ser el 16 de noviembre; la deducción de
-                    esta quincena se guarda con la fecha en que recibiste el
-                    salario.
+                    La fecha de recepción puede ser anterior o posterior a la
+                    quincena elegida.
                   </p>
                   <button
                     type="button"
@@ -587,7 +633,9 @@ function PayrollForm({
               />
               <p className="fine-print">
                 {isSalary
-                  ? "Al confirmar, sumaremos este reparto a tus saldos y registraremos la deducción del préstamo con sus cálculos actuales, incluida la sección de tarjetas. Chunky queda por cobrar; CrediJamar se abona cuando tú lo registres."
+                  ? !entered(deduction)
+                    ? "Solo se registrarán el salario y su reparto. No se generará un pago bancario ni un cobro de Chunky."
+                    : "Al confirmar, sumaremos este reparto a tus saldos y registraremos la deducción del préstamo con sus cálculos actuales, incluida la sección de tarjetas. Chunky queda por cobrar; CrediJamar se abona cuando tú lo registres."
                   : "Este cobro suma a los apartados elegidos. No vuelve a pagar el préstamo ni cambia tu salario de referencia."}
               </p>
             </>

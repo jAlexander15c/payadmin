@@ -5,6 +5,7 @@ import { chromium } from "@playwright/test";
 import { database } from "../src/lib/db";
 import { passwordHash } from "../src/lib/auth";
 import { panamaToday } from "../src/lib/finance";
+import { suggestedNextDue } from "../src/lib/payroll";
 import { expensesFor } from "../src/lib/expenses";
 async function main() {
   if (
@@ -92,6 +93,32 @@ async function main() {
     await page
       .getByRole("button", { name: "Confirmar salario", exact: true })
       .click();
+    const month = page.getByLabel("Mes de la quincena", { exact: true });
+    const half = page.getByRole("dialog").getByRole("combobox");
+    const deduction = page.getByLabel(
+      "Deducción del préstamo en esta quincena (USD)",
+    );
+    await month.fill("2029-12");
+    await half.selectOption("1");
+    await page
+      .getByRole("dialog")
+      .getByText(/Exención de descuento directo/)
+      .waitFor();
+    assert.equal(await deduction.inputValue(), "0.00");
+    assert.equal(await deduction.isEditable(), false);
+    assert.equal(
+      await page
+        .getByLabel("Salario neto recibido (USD)", { exact: true })
+        .inputValue(),
+      "655.46",
+    );
+    assert.equal(
+      await page.getByLabel("Fecha de recepción").inputValue(),
+      before.asOf,
+    );
+    await half.selectOption("2");
+    assert.equal(await deduction.isEditable(), true);
+    await month.fill(before.asOf.slice(0, 7));
     assert.equal(
       await page
         .getByLabel("Salario neto recibido (USD)", { exact: true })
@@ -108,7 +135,7 @@ async function main() {
       await page
         .getByLabel("Próximo vencimiento mensual del préstamo")
         .inputValue(),
-      "2026-11-16",
+      suggestedNextDue(before.versions, before.asOf, []),
     );
     await page
       .getByLabel("Salario neto recibido (USD)", { exact: true })

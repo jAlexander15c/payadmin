@@ -99,3 +99,21 @@ test("Los nuevos vencimientos mensuales conservan el día confirmado en meses an
   assert.equal(scheduledDue(p, "2026-11"), "2026-11-16");
   assert.equal(scheduledDue(p, "2026-12"), "2026-12-17");
 });
+test("Salario ya neto recupera solo el descuento exento según la configuración vigente", () => {
+  const versions = [
+    DEFAULT,
+    {
+      ...DEFAULT,
+      effectivePeriod: "2029-01",
+      salary: 100000,
+      regular: 30000,
+      salaryIncludesLoan: true,
+    },
+  ];
+  const e = payrollExpected(versions, "2029-12", "1");
+  assert.equal(e.received, 65000);
+  assert.equal(e.deduction, 0);
+  assert.equal(e.chunky, 0);
+  assert.deepEqual(e.allocation, suggestedAllocation(65000));
+  assert.equal(payrollExpected(versions, "2029-12", "2").received, 50000);
+});

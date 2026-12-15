@@ -514,3 +514,32 @@ test("Estadísticas salariales permanecen iguales con ingresos extra, aportes y 
     }
   }
 });
+test("Diciembre anual conserva intereses, abono voluntario y una sola deducción", () => {
+  const d = data();
+  for (const year of [2026, 2027, 2030]) {
+    const period = year + "-12";
+    const first = budgetFor(d, period, "1"),
+      second = budgetFor(d, period, "2"),
+      month = budgetFor(d, period, "all");
+    assert.deepEqual(
+      [first.net, first.regular, first.chunky, first.contributions[0].pending],
+      [65546, 0, 0, 0],
+    );
+    assert.deepEqual(
+      [second.net, second.regular, second.chunky],
+      [49666, 15880, 8562],
+    );
+    assert.deepEqual(
+      [month.net, month.regular, month.chunky],
+      [first.net + second.net, 15880, 8562],
+    );
+    const row = d.current.schedule.find((r) => r.period === period)!;
+    assert.equal(row.regular, 15880);
+    assert.ok(row.interest > 0 && row.feci > 0);
+    if (year < 2028) assert.equal(row.credi, 6256);
+    assert.equal(
+      d.current.schedule.find((r) => r.period === year + 1 + "-01")!.regular,
+      31760,
+    );
+  }
+});
